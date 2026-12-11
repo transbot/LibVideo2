@@ -15,7 +15,7 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         
-        <TextBlock Text="LibVideo" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,10" Foreground="{DynamicResource PrimaryHueMidBrush}"/>
+        <TextBlock Text="LibVideo v2.2" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,0,0,10" Foreground="{DynamicResource PrimaryHueMidBrush}"/>
         
         <TextBlock Grid.Row="1" Text="{DynamicResource AboutDescription}" TextWrapping="Wrap" FontSize="14" TextAlignment="Center" Margin="0,0,0,20"/>
         

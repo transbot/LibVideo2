@@ -1,0 +1,106 @@
+<Window x:Class="LibVideo.RematchWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+        xmlns:helpers="clr-namespace:LibVideo.Helpers"
+        Title="{DynamicResource RematchWindowTitle}" Height="540" Width="660"
+        MinHeight="420" MinWidth="520"
+        WindowStartupLocation="CenterOwner"
+        PreviewKeyDown="Window_PreviewKeyDown"
+        TextElement.Foreground="{DynamicResource MaterialDesignBody}"
+        Background="{DynamicResource MaterialDesignPaper}">
+    <Window.Resources>
+        <helpers:PosterImageConverter x:Key="PosterImageConverter" />
+    </Window.Resources>
+
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock x:Name="txtTargetFile" Grid.Row="0" FontSize="12" Foreground="Gray" TextTrimming="CharacterEllipsis" Margin="0,0,0,10" />
+
+        <Grid Grid.Row="1" Margin="0,0,0,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="105" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBox x:Name="txtKeyword" Grid.Column="0"
+                     Style="{StaticResource MaterialDesignFloatingHintTextBox}"
+                     materialDesign:HintAssist.Hint="{DynamicResource RematchKeywordHint}"
+                     Height="45" Margin="0,0,10,0" VerticalAlignment="Center"
+                     KeyDown="SearchInput_KeyDown" />
+
+            <TextBox x:Name="txtYear" Grid.Column="1"
+                     Style="{StaticResource MaterialDesignFloatingHintTextBox}"
+                     materialDesign:HintAssist.Hint="{DynamicResource RematchYearHint}"
+                     Height="45" Margin="0,0,10,0" VerticalAlignment="Center"
+                     KeyDown="SearchInput_KeyDown" />
+
+            <Button x:Name="btnSearch" Grid.Column="2"
+                    Content="{DynamicResource RematchSearchButton}"
+                    Style="{StaticResource MaterialDesignRaisedButton}"
+                    Click="SearchButton_Click" VerticalAlignment="Center" />
+        </Grid>
+
+        <Border Grid.Row="2" BorderBrush="#E0E0E0" BorderThickness="1" CornerRadius="6" Background="#FAFAFA">
+            <Grid>
+                <ListBox x:Name="lstCandidates"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         HorizontalContentAlignment="Stretch"
+                         SelectionChanged="Candidates_SelectionChanged"
+                         MouseDoubleClick="Candidates_MouseDoubleClick">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="4,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="60" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <Border Grid.Column="0" Width="60" Height="88" CornerRadius="4" Background="#263238" ClipToBounds="True">
+                                    <Grid>
+                                        <materialDesign:PackIcon Kind="MovieOpenOutline" Width="26" Height="26" Foreground="#78909C" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        <Image Source="{Binding PosterUrl, Converter={StaticResource PosterImageConverter}, ConverterParameter=120}" Stretch="UniformToFill" />
+                                    </Grid>
+                                </Border>
+
+                                <StackPanel Grid.Column="1" Margin="12,0,4,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding HeaderDisplay}" FontSize="15" FontWeight="Bold" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Genre}" FontSize="12" Foreground="#607D8B" Margin="0,2,0,4" />
+                                    <TextBlock Text="{Binding Plot}" FontSize="12.5" Foreground="#424242" TextWrapping="Wrap" MaxHeight="52" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <TextBlock x:Name="txtStatus"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           FontSize="14"
+                           Foreground="Gray"
+                           TextWrapping="Wrap"
+                           Margin="24"
+                           Visibility="Collapsed" />
+            </Grid>
+        </Border>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button Content="{DynamicResource RematchCancelButton}"
+                    Style="{StaticResource MaterialDesignOutlinedButton}"
+                    IsCancel="True"
+                    Margin="0,0,10,0" />
+            <Button x:Name="btnApply"
+                    Content="{DynamicResource RematchApplyButton}"
+                    Style="{StaticResource MaterialDesignRaisedButton}"
+                    IsEnabled="False"
+                    Click="ApplyButton_Click" />
+        </StackPanel>
+    </Grid>
+</Window>

@@ -6,8 +6,11 @@
     <system:String x:Key="ScanDirectoryLabel">配置您的视频扫描目录：</system:String>
     <system:String x:Key="AddVideoDirectory">添加视频目录</system:String>
     <system:String x:Key="DeleteSelected">删除选中</system:String>
+    <system:String x:Key="RecursiveScanCheckBox">递归扫描子目录（自动合并蓝光原盘/ISO目录）</system:String>
     <system:String x:Key="CustomPlayerLabel">自定义播放器：</system:String>
     <system:String x:Key="CustomPlayerHint">在此填写或浏览播放器完整路径（若留空则自动检测 PotPlayer）</system:String>
+    <system:String x:Key="TmdbApiKeyLabel">TMDB API 密钥（可选）：</system:String>
+    <system:String x:Key="TmdbApiKeyHint">留空则使用内置默认密钥，填入个人密钥可获独立配额</system:String>
     <system:String x:Key="BrowseButton">浏览</system:String>
     <system:String x:Key="UILanguageLabel">界面语言：</system:String>
     <system:String x:Key="OKButton">确定</system:String>
@@ -17,19 +20,38 @@
 
     <!-- MainWindow Strings -->
     <system:String x:Key="MainWindowTitle">我家视频</system:String>
-    <system:String x:Key="SearchHint">搜索视频文件...</system:String>
+    <system:String x:Key="SearchHint">搜索文件名、片名、拼音首字母或类型... (Ctrl+F)</system:String>
     <system:String x:Key="PrevSearchToolTip">上一个搜索</system:String>
     <system:String x:Key="NextSearchToolTip">下一个搜索</system:String>
+    <system:String x:Key="ToggleViewToolTip">切换列表 / 海报墙视图</system:String>
+    <system:String x:Key="ToggleLangToolTip">切换语言 / Toggle Language</system:String>
     <system:String x:Key="RefreshCacheToolTip">清空海报与简介缓存库 (重置识别)</system:String>
     <system:String x:Key="SettingsToolTip">设置与管理视频目录</system:String>
-    <system:String x:Key="PlayVideoToolTip">播放该视频</system:String>
+    <system:String x:Key="PlayVideoToolTip">播放该视频 (Enter)</system:String>
     <system:String x:Key="OpenFolderToolTip">打开所在文件夹</system:String>
+    <system:String x:Key="RematchToolTip">手动重新匹配影片元数据</system:String>
+    <system:String x:Key="DownloadPosterToolTip">下载并保存海报图片</system:String>
     <system:String x:Key="HeaderId">编号</system:String>
     <system:String x:Key="HeaderPath">路径</system:String>
     <system:String x:Key="HeaderFileName">文件名</system:String>
+    <system:String x:Key="HeaderTitle">识别片名</system:String>
+    <system:String x:Key="HeaderGenre">类型</system:String>
+    <system:String x:Key="HeaderRating">评分</system:String>
+    <system:String x:Key="HeaderDate">日期</system:String>
     <system:String x:Key="MenuPlay">播放</system:String>
     <system:String x:Key="MenuOpenFolder">打开文件夹</system:String>
+    <system:String x:Key="MenuRematch">手动重新匹配元数据...</system:String>
     <system:String x:Key="LoadingText">正在加载文件，请稍候...</system:String>
+
+    <!-- Rematch Dialog Strings -->
+    <system:String x:Key="RematchWindowTitle">手动匹配影片元数据</system:String>
+    <system:String x:Key="RematchKeywordHint">输入影片名称（支持中英文）</system:String>
+    <system:String x:Key="RematchYearHint">年份（可选）</system:String>
+    <system:String x:Key="RematchSearchButton">搜索 TMDB</system:String>
+    <system:String x:Key="RematchApplyButton">应用选中项</system:String>
+    <system:String x:Key="RematchCancelButton">取消</system:String>
+    <system:String x:Key="RematchNoResults">未找到匹配结果，请尝试简化关键词或清空年份。</system:String>
+    <system:String x:Key="RematchSearching">正在向 TMDB 搜索候选影片...</system:String>
 
     <!-- Dialog Strings -->
     <system:String x:Key="DialogRefreshCacheMsg">此操作将清空当前读取的所有海报、影片简介等缓存元数据，并在后台重新扫描和匹配（可能会需要较长的时间来请求TMDB接口）。您确定要清空并刷新缓存吗？</system:String>
@@ -40,7 +62,12 @@
     <system:String x:Key="DialogPathInvalid">路径无效或尚未准备好。</system:String>
     <system:String x:Key="DialogSelectFolderTitle">选择文件夹</system:String>
     <system:String x:Key="DialogSelectPlayerTitle">选择自定义播放器</system:String>
+    <system:String x:Key="SavePosterDialogTitle">保存封面图片</system:String>
+    <system:String x:Key="SavePosterSuccessMsg">图片已成功保存！</system:String>
+    <system:String x:Key="SavePosterSuccessTitle">成功</system:String>
+    <system:String x:Key="SavePosterFailedMsg">图片保存失败: {0}</system:String>
 
     <!-- StatusBar Strings -->
     <system:String x:Key="StatusTotalItems">媒体文件或文件夹共计: {0} 个</system:String>
+    <system:String x:Key="StatusAddedLast24h">近 24 小时新增: {0} 个</system:String>
 </ResourceDictionary>

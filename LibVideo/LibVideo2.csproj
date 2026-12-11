@@ -122,6 +122,10 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <Page Include="RematchWindow.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="Resources\Strings.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -146,6 +150,10 @@
       <DependentUpon>AboutWindow.xaml</DependentUpon>
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="RematchWindow.xaml.cs">
+      <DependentUpon>RematchWindow.xaml</DependentUpon>
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="Models\VideoItem.cs" />
     <Compile Include="Models\MetadataService.cs" />
     <Compile Include="ViewModels\MainViewModel.cs" />
@@ -156,6 +164,7 @@
     <Compile Include="Helpers\Logger.cs" />
     <Compile Include="Helpers\TaskExtensions.cs" />
     <Compile Include="Helpers\Debouncer.cs" />
+    <Compile Include="Helpers\PosterImageConverter.cs" />
     <Compile Include="Services\PlayerService.cs" />
     <Compile Include="Services\SearchHistoryService.cs" />
     <Compile Include="Services\FileScanService.cs" />

@@ -27,19 +27,24 @@ namespace LibVideo.Data
             var allDb = col.FindAll().ToList();
             var currentPaths = new HashSet<string>(currentFilesList.Select(x => x.FullName), StringComparer.OrdinalIgnoreCase);
 
-            foreach(var dbItem in allDb)
+            foreach (var dbItem in allDb)
             {
-                bool isUnderScannedRoot = scannedRoots.Any(root => dbItem.FullName.StartsWith(root, StringComparison.OrdinalIgnoreCase));
-                if (isUnderScannedRoot)
+                if (string.IsNullOrEmpty(dbItem.FullName))
                 {
-                    if (!currentPaths.Contains(dbItem.FullName))
-                    {
-                        col.Delete(dbItem.Id);
-                    }
+                    col.Delete(dbItem.Id);
+                    continue;
+                }
+
+                bool isUnderScannedRoot = scannedRoots.Any(root => dbItem.FullName.StartsWith(root, StringComparison.OrdinalIgnoreCase));
+                if (isUnderScannedRoot && !currentPaths.Contains(dbItem.FullName))
+                {
+                    col.Delete(dbItem.Id);
                 }
             }
             
-            var existingFiles = new HashSet<string>(col.FindAll().Select(v => v.FullName), StringComparer.OrdinalIgnoreCase);
+            var existingFiles = new HashSet<string>(
+                col.FindAll().Where(v => !string.IsNullOrEmpty(v.FullName)).Select(v => v.FullName),
+                StringComparer.OrdinalIgnoreCase);
             var newItems = currentFilesList.Where(i => !existingFiles.Contains(i.FullName)).ToList();
 
             if (newItems.Count > 0)
@@ -61,8 +66,19 @@ namespace LibVideo.Data
         
         public void RemoveDirectoryItems(string directoryPath)
         {
+            if (string.IsNullOrWhiteSpace(directoryPath)) return;
+
+            string trimmed = directoryPath.TrimEnd('\\', '/');
+            string safePrefix = trimmed + "\\";
+
             var col = _db.GetCollection<VideoItem>("videos");
-            var itemsToDelete = col.Find(x => x.FullName.StartsWith(directoryPath)).Select(x => x.Id).ToList();
+            var itemsToDelete = col.FindAll()
+                .Where(x => !string.IsNullOrEmpty(x.FullName) &&
+                            (x.FullName.StartsWith(safePrefix, StringComparison.OrdinalIgnoreCase) ||
+                             x.FullName.Equals(trimmed, StringComparison.OrdinalIgnoreCase)))
+                .Select(x => x.Id)
+                .ToList();
+
             foreach (var id in itemsToDelete)
             {
                 col.Delete(id);
@@ -71,6 +87,8 @@ namespace LibVideo.Data
 
         public void UpdateItemMetadata(VideoItem memItem)
         {
+            if (memItem == null || string.IsNullOrEmpty(memItem.FullName)) return;
+
             var col = _db.GetCollection<VideoItem>("videos");
             var dbItem = col.FindOne(x => x.FullName == memItem.FullName);
             if (dbItem != null)

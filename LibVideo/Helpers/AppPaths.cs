@@ -16,6 +16,9 @@ namespace LibVideo.Helpers
             if (!Directory.Exists(_baseDir))
                 Directory.CreateDirectory(_baseDir);
 
+            if (!Directory.Exists(PostersCacheDir))
+                Directory.CreateDirectory(PostersCacheDir);
+
             MigrateOldFiles();
         }
 
@@ -23,6 +26,9 @@ namespace LibVideo.Helpers
         public static string DirectoriesFile => Path.Combine(_baseDir, "directories.txt");
         public static string PlayerFile => Path.Combine(_baseDir, "player.txt");
         public static string SearchHistoryFile => Path.Combine(_baseDir, "search_history.txt");
+        public static string TmdbApiKeyFile => Path.Combine(_baseDir, "tmdb_key.txt");
+        public static string ScanOptionsFile => Path.Combine(_baseDir, "scan_options.txt");
+        public static string PostersCacheDir => Path.Combine(_baseDir, "posters");
         public static string DatabaseFile => Path.Combine(_baseDir, "libvideo_db.db");
         public static string LogFile => Path.Combine(_baseDir, "crash.log");
 

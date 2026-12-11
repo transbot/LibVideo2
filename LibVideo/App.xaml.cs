@@ -60,6 +60,7 @@ namespace LibVideo
         }
 
         public static string CurrentLanguageCode { get; private set; } = "zh";
+        public static event EventHandler LanguageChanged;
 
         public static void ChangeLanguage(string langCode)
         {
@@ -94,6 +95,8 @@ namespace LibVideo
             {
                 mergedDicts.Add(dictionary); // If it wasn't pre-loaded in App.xaml during some race conditions
             }
+
+            LanguageChanged?.Invoke(null, EventArgs.Empty);
         }
     }
 }

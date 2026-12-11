@@ -1,17 +1,19 @@
 using System;
-using System.Collections.ObjectModel;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using LibVideo.Models;
 using LibVideo.Data;
 using LibVideo.Helpers;
+using LibVideo.Models;
 using LibVideo.Services;
-using System.Windows.Input;
 
 namespace LibVideo.ViewModels
 {
@@ -24,20 +26,28 @@ namespace LibVideo.ViewModels
         private readonly Debouncer _searchDebouncer;
         private readonly Debouncer _fileChangeDebouncer;
 
+        private CancellationTokenSource _metadataCts;
+        private CancellationTokenSource _lazyScrapeCts = new CancellationTokenSource();
+        private readonly SemaphoreSlim _lazyScrapeSemaphore = new SemaphoreSlim(2, 2);
+        private readonly ConcurrentDictionary<string, byte> _lazyScrapingPaths = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
+
+        private int _posterColumns = 5;
+
         public MainViewModel()
         {
             _dbManager = new DatabaseManager();
             _playerService = new PlayerService(File.Exists(AppPaths.PlayerFile) ? File.ReadAllText(AppPaths.PlayerFile) : null);
             _searchHistoryService = new SearchHistoryService();
             _fileScanService = new FileScanService();
-            
-            _searchDebouncer = new Debouncer(TimeSpan.FromMilliseconds(300));
+
+            _searchDebouncer = new Debouncer(TimeSpan.FromMilliseconds(250));
             _fileChangeDebouncer = new Debouncer(TimeSpan.FromSeconds(1));
 
             Directories = new ObservableCollection<string>();
             VideoItems = new ObservableCollection<VideoItem>();
+            PosterRows = new ObservableCollection<List<VideoItem>>();
             SearchHistory = _searchHistoryService.History;
-            
+
             AddDirectoryCommand = new AsyncRelayCommand<string>(AddDirectory);
             DeleteSelectedDirectoryCommand = new AsyncRelayCommand(DeleteSelectedDirectory);
             CommitSearchCommand = new RelayCommand(CommitSearch);
@@ -50,20 +60,28 @@ namespace LibVideo.ViewModels
             OpenCoverImageCommand = new RelayCommand(() => IsImagePopupVisible = true);
             CloseCoverImageCommand = new RelayCommand(() => IsImagePopupVisible = false);
             SaveCoverImageCommand = new AsyncRelayCommand(SaveCoverImageAsync);
+            ToggleViewModeCommand = new RelayCommand(() => IsPosterView = !IsPosterView);
 
-            _fileScanService.FilesChanged += (s, e) => 
+            _fileScanService.FilesChanged += (s, e) =>
             {
-                Application.Current.Dispatcher.Invoke(() => 
+                Application.Current?.Dispatcher?.Invoke(() =>
                 {
                     _fileChangeDebouncer.Debounce(async () => await RefreshFromDiskAsync());
                 });
             };
 
             Directories.CollectionChanged += (s, e) => OnPropertyChanged(nameof(IsHintVisible));
+            App.LanguageChanged += OnLanguageChanged;
 
+            LoadScanOptions();
             LoadDirectories();
-            _fileScanService.SetupWatchers(Directories);
+            _fileScanService.SetupWatchers(Directories, _isRecursiveScan);
             InitializeDataAsync().SafeFireAndForget();
+        }
+
+        private void OnLanguageChanged(object sender, EventArgs e)
+        {
+            UpdateStatusBar();
         }
 
         private bool isLoading;
@@ -71,6 +89,54 @@ namespace LibVideo.ViewModels
         {
             get => isLoading;
             set => SetProperty(ref isLoading, value);
+        }
+
+        private bool _isRecursiveScan;
+        public bool IsRecursiveScan
+        {
+            get => _isRecursiveScan;
+            set
+            {
+                if (SetProperty(ref _isRecursiveScan, value))
+                {
+                    SaveScanOptions();
+                    _fileScanService.SetupWatchers(Directories, value);
+                    RefreshFromDiskAsync().SafeFireAndForget();
+                }
+            }
+        }
+
+        private bool _isPosterView;
+        public bool IsPosterView
+        {
+            get => _isPosterView;
+            set
+            {
+                if (SetProperty(ref _isPosterView, value))
+                {
+                    OnPropertyChanged(nameof(IsListView));
+                    SaveScanOptions();
+                    if (value)
+                    {
+                        RebuildPosterRows();
+                    }
+                }
+            }
+        }
+
+        public bool IsListView => !IsPosterView;
+
+        public string TmdbApiKey
+        {
+            get => MetadataService.CustomApiKey;
+            set
+            {
+                if (MetadataService.CustomApiKey != value)
+                {
+                    MetadataService.CustomApiKey = value;
+                    OnPropertyChanged(nameof(TmdbApiKey));
+                }
+            }
         }
 
         private string maxTypedKeyword = "";
@@ -83,7 +149,7 @@ namespace LibVideo.ViewModels
                 if (SetProperty(ref searchKeyword, value))
                 {
                     bool isDeleting = Keyboard.IsKeyDown(Key.Back) || Keyboard.IsKeyDown(Key.Delete);
-                    
+
                     if (isDeleting)
                     {
                         maxTypedKeyword = "";
@@ -100,8 +166,7 @@ namespace LibVideo.ViewModels
                         CommitSearchText(maxTypedKeyword);
                         maxTypedKeyword = "";
                     }
-                    
-                    // Task 8 & 5: Debounce filtering for better performance
+
                     _searchDebouncer.Debounce(() => FilterItems());
                 }
             }
@@ -113,7 +178,7 @@ namespace LibVideo.ViewModels
             get => totalItemsText;
             set => SetProperty(ref totalItemsText, value);
         }
-        
+
         private string itemsAddedLast24HoursText;
         public string ItemsAddedLast24HoursText
         {
@@ -131,7 +196,7 @@ namespace LibVideo.ViewModels
         public string CustomPlayerPath
         {
             get => _playerService.CustomPlayerPath;
-            set 
+            set
             {
                 _playerService.CustomPlayerPath = value;
                 OnPropertyChanged(nameof(CustomPlayerPath));
@@ -165,24 +230,55 @@ namespace LibVideo.ViewModels
             get => selectedVideo;
             set
             {
+                var previous = selectedVideo;
                 if (SetProperty(ref selectedVideo, value))
                 {
+                    if (previous != null) previous.IsSelected = false;
+                    if (value != null) value.IsSelected = true;
+
                     IsImagePopupVisible = false;
+
+                    _metadataCts?.Cancel();
+                    _metadataCts?.Dispose();
+                    _metadataCts = null;
+
                     if (value != null)
-                        LoadMetadataAsync(value.FullName).SafeFireAndForget();
+                    {
+                        _metadataCts = new CancellationTokenSource();
+                        LoadMetadataAsync(value, _metadataCts.Token).SafeFireAndForget();
+                    }
                     else
+                    {
                         CurrentMetadata = null;
+                    }
                 }
             }
         }
 
-        private async Task LoadMetadataAsync(string path)
+        private async Task LoadMetadataAsync(VideoItem targetItem, CancellationToken token)
         {
+            if (targetItem == null || string.IsNullOrEmpty(targetItem.FullName)) return;
+            string path = targetItem.FullName;
+
             try
             {
-                var item = _allDatabaseItems.FirstOrDefault(v => v.FullName == path);
-                if (item != null && item.HasScraped)
+                var item = _allDatabaseItems.FirstOrDefault(v => string.Equals(v.FullName, path, StringComparison.OrdinalIgnoreCase)) ?? targetItem;
+                if (item.HasScraped)
                 {
+                    // Opportunistically cache remote poster to local disk if not yet cached
+                    if (!string.IsNullOrEmpty(item.MetaPosterPath) &&
+                        item.MetaPosterPath.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string localPoster = await MetadataService.EnsurePosterCachedAsync(item.MetaPosterPath, token);
+                        if (!string.IsNullOrEmpty(localPoster) && localPoster != item.MetaPosterPath)
+                        {
+                            item.MetaPosterPath = localPoster;
+                            Task.Run(() => _dbManager.UpdateItemMetadata(item)).SafeFireAndForget();
+                        }
+                    }
+
+                    if (token.IsCancellationRequested || !IsCurrentSelection(path)) return;
+
                     if (!string.IsNullOrEmpty(item.MetaTitle) || !string.IsNullOrEmpty(item.MetaPlot))
                     {
                         CurrentMetadata = new VideoMetadata
@@ -201,23 +297,29 @@ namespace LibVideo.ViewModels
                     return;
                 }
 
-                var fetchedMeta = await MetadataService.GetMetadataAsync(path);
-                CurrentMetadata = fetchedMeta;
+                var fetchedMeta = await MetadataService.GetMetadataAsync(path, token);
 
-                if (item != null)
+                if (fetchedMeta != null)
                 {
-                    if (fetchedMeta != null)
-                    {
-                        item.MetaTitle = fetchedMeta.Title;
-                        item.MetaPlot = fetchedMeta.Plot;
-                        item.MetaGenre = fetchedMeta.Genre;
-                        item.MetaPosterPath = fetchedMeta.PosterPath;
-                        item.MetaRating = fetchedMeta.Rating;
-                    }
-                    item.HasScraped = true;
-                    
-                    Task.Run(() => _dbManager.UpdateItemMetadata(item)).SafeFireAndForget();
+                    item.MetaTitle = fetchedMeta.Title;
+                    item.MetaPlot = fetchedMeta.Plot;
+                    item.MetaGenre = fetchedMeta.Genre;
+                    item.MetaPosterPath = fetchedMeta.PosterPath;
+                    item.MetaRating = fetchedMeta.Rating;
                 }
+                item.HasScraped = true;
+                item.RebuildSearchIndex();
+
+                Task.Run(() => _dbManager.UpdateItemMetadata(item)).SafeFireAndForget();
+
+                if (!token.IsCancellationRequested && IsCurrentSelection(path))
+                {
+                    CurrentMetadata = fetchedMeta;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Normal during rapid keyboard navigation
             }
             catch (Exception ex)
             {
@@ -225,8 +327,102 @@ namespace LibVideo.ViewModels
             }
         }
 
+        public void QueueLazyScrape(VideoItem item)
+        {
+            if (item == null || item.HasScraped || string.IsNullOrEmpty(item.FullName)) return;
+            if (!_lazyScrapingPaths.TryAdd(item.FullName, 1)) return;
+
+            var token = _lazyScrapeCts.Token;
+            Task.Run(async () =>
+            {
+                bool acquired = false;
+                try
+                {
+                    await _lazyScrapeSemaphore.WaitAsync(token);
+                    acquired = true;
+
+                    if (token.IsCancellationRequested || item.HasScraped) return;
+
+                    var fetchedMeta = await MetadataService.GetMetadataAsync(item.FullName, token);
+                    if (token.IsCancellationRequested) return;
+
+                    await Application.Current.Dispatcher.InvokeAsync(() =>
+                    {
+                        if (fetchedMeta != null)
+                        {
+                            item.MetaTitle = fetchedMeta.Title;
+                            item.MetaPlot = fetchedMeta.Plot;
+                            item.MetaGenre = fetchedMeta.Genre;
+                            item.MetaPosterPath = fetchedMeta.PosterPath;
+                            item.MetaRating = fetchedMeta.Rating;
+                        }
+                        item.HasScraped = true;
+                        item.RebuildSearchIndex();
+
+                        if (IsCurrentSelection(item.FullName) && CurrentMetadata == null && fetchedMeta != null)
+                        {
+                            CurrentMetadata = fetchedMeta;
+                        }
+                    });
+
+                    _dbManager.UpdateItemMetadata(item);
+                    await Task.Delay(120, token);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                catch (Exception ex)
+                {
+                    Logger.Error(ex, $"Background poster scrape failed for {item.FullName}");
+                }
+                finally
+                {
+                    if (acquired) _lazyScrapeSemaphore.Release();
+                    _lazyScrapingPaths.TryRemove(item.FullName, out _);
+                }
+            }).SafeFireAndForget();
+        }
+
+        public void ApplyManualMetadata(VideoItem targetItem, VideoMetadata newMeta)
+        {
+            if (targetItem == null || newMeta == null) return;
+
+            var item = _allDatabaseItems.FirstOrDefault(v => string.Equals(v.FullName, targetItem.FullName, StringComparison.OrdinalIgnoreCase)) ?? targetItem;
+            item.MetaTitle = newMeta.Title;
+            item.MetaPlot = newMeta.Plot;
+            item.MetaGenre = newMeta.Genre;
+            item.MetaPosterPath = newMeta.PosterPath;
+            item.MetaRating = newMeta.Rating;
+            item.HasScraped = true;
+            item.RebuildSearchIndex();
+
+            if (!ReferenceEquals(item, targetItem))
+            {
+                targetItem.MetaTitle = newMeta.Title;
+                targetItem.MetaPlot = newMeta.Plot;
+                targetItem.MetaGenre = newMeta.Genre;
+                targetItem.MetaPosterPath = newMeta.PosterPath;
+                targetItem.MetaRating = newMeta.Rating;
+                targetItem.HasScraped = true;
+                targetItem.RebuildSearchIndex();
+            }
+
+            if (IsCurrentSelection(item.FullName))
+            {
+                CurrentMetadata = newMeta;
+            }
+
+            Task.Run(() => _dbManager.UpdateItemMetadata(item)).SafeFireAndForget();
+        }
+
+        private bool IsCurrentSelection(string fullPath)
+        {
+            return SelectedVideo != null && string.Equals(SelectedVideo.FullName, fullPath, StringComparison.OrdinalIgnoreCase);
+        }
+
         public ObservableCollection<string> Directories { get; }
         public ObservableCollection<VideoItem> VideoItems { get; }
+        public ObservableCollection<List<VideoItem>> PosterRows { get; }
         public ObservableCollection<string> SearchHistory { get; }
 
         public IAsyncRelayCommand<string> AddDirectoryCommand { get; }
@@ -241,8 +437,48 @@ namespace LibVideo.ViewModels
         public IRelayCommand OpenCoverImageCommand { get; }
         public IRelayCommand CloseCoverImageCommand { get; }
         public IAsyncRelayCommand SaveCoverImageCommand { get; }
+        public IRelayCommand ToggleViewModeCommand { get; }
 
         private List<VideoItem> _allDatabaseItems = new List<VideoItem>();
+
+        private void LoadScanOptions()
+        {
+            if (!File.Exists(AppPaths.ScanOptionsFile)) return;
+            try
+            {
+                foreach (var line in File.ReadAllLines(AppPaths.ScanOptionsFile))
+                {
+                    if (line.StartsWith("RecursiveScan=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        bool.TryParse(line.Substring("RecursiveScan=".Length).Trim(), out _isRecursiveScan);
+                    }
+                    else if (line.StartsWith("PosterView=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        bool.TryParse(line.Substring("PosterView=".Length).Trim(), out _isPosterView);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(ex, "Failed to load scan options.");
+            }
+        }
+
+        private void SaveScanOptions()
+        {
+            try
+            {
+                File.WriteAllLines(AppPaths.ScanOptionsFile, new[]
+                {
+                    $"RecursiveScan={_isRecursiveScan}",
+                    $"PosterView={_isPosterView}"
+                });
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(ex, "Failed to save scan options.");
+            }
+        }
 
         private void LoadDirectories()
         {
@@ -251,7 +487,8 @@ namespace LibVideo.ViewModels
                 try
                 {
                     var dirs = File.ReadAllLines(AppPaths.DirectoriesFile);
-                    foreach (var d in dirs) Directories.Add(d);
+                    foreach (var d in dirs.Where(x => !string.IsNullOrWhiteSpace(x)))
+                        Directories.Add(d.Trim());
                 }
                 catch (Exception ex)
                 {
@@ -268,11 +505,11 @@ namespace LibVideo.ViewModels
 
         private async Task AddDirectory(string path)
         {
-            if (!string.IsNullOrEmpty(path) && !Directories.Contains(path))
+            if (!string.IsNullOrEmpty(path) && !Directories.Any(d => string.Equals(d, path, StringComparison.OrdinalIgnoreCase)))
             {
                 Directories.Add(path);
                 SaveDirectories();
-                _fileScanService.SetupWatchers(Directories);
+                _fileScanService.SetupWatchers(Directories, IsRecursiveScan);
                 await RefreshFromDiskAsync();
             }
         }
@@ -281,10 +518,11 @@ namespace LibVideo.ViewModels
         {
             if (!string.IsNullOrEmpty(SelectedDirectory))
             {
-                _dbManager.RemoveDirectoryItems(SelectedDirectory);
-                Directories.Remove(SelectedDirectory);
+                string dirToRemove = SelectedDirectory;
+                await Task.Run(() => _dbManager.RemoveDirectoryItems(dirToRemove));
+                Directories.Remove(dirToRemove);
                 SaveDirectories();
-                _fileScanService.SetupWatchers(Directories);
+                _fileScanService.SetupWatchers(Directories, IsRecursiveScan);
                 await LoadFromDatabaseAsync();
             }
         }
@@ -293,15 +531,28 @@ namespace LibVideo.ViewModels
         {
             string msg = Application.Current.TryFindResource("DialogRefreshCacheMsg") as string ?? "Clear all cache?";
             string title = Application.Current.TryFindResource("DialogRefreshCacheTitle") as string ?? "Clear Cache";
-            
+
             if (MessageBox.Show(msg, title, MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
             {
+                ResetLazyScrapeTokens();
                 IsLoading = true;
                 await Task.Run(() => _dbManager.ClearItems());
                 CurrentMetadata = null;
                 await RefreshFromDiskAsync();
                 IsLoading = false;
             }
+        }
+
+        private void ResetLazyScrapeTokens()
+        {
+            try
+            {
+                _lazyScrapeCts?.Cancel();
+                _lazyScrapeCts?.Dispose();
+            }
+            catch { }
+            _lazyScrapingPaths.Clear();
+            _lazyScrapeCts = new CancellationTokenSource();
         }
 
         private async Task InitializeDataAsync()
@@ -315,9 +566,14 @@ namespace LibVideo.ViewModels
             IsLoading = true;
             await Task.Run(() =>
             {
-                _allDatabaseItems = _dbManager.GetAllItems();
+                var items = _dbManager.GetAllItems();
+                foreach (var item in items)
+                {
+                    item.RebuildSearchIndex();
+                }
+                _allDatabaseItems = items;
             });
-            
+
             FilterItems();
             UpdateStatusBar();
             IsLoading = false;
@@ -326,37 +582,12 @@ namespace LibVideo.ViewModels
         private async Task RefreshFromDiskAsync()
         {
             IsLoading = true;
-            var currentFilesList = new List<VideoItem>();
-            var scannedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var dirsSnapshot = Directories.ToList();
+            bool recursive = IsRecursiveScan;
 
             await Task.Run(() =>
             {
-                foreach (var dir in Directories)
-                {
-                    if (Directory.Exists(dir))
-                    {
-                        string safeDir = dir;
-                        if (!safeDir.EndsWith("\\")) safeDir += "\\";
-                        scannedRoots.Add(safeDir);
-                        
-                        var di = new DirectoryInfo(dir);
-                        try {
-                            foreach (var fi in di.EnumerateFiles("*.*"))
-                            {
-                                if (MediaExtensions.IsMediaFile(fi.Extension))
-                                    currentFilesList.Add(new VideoItem { FileName = fi.Name, FolderName = fi.DirectoryName, FullName = fi.FullName });
-                            }
-                            foreach (var sdi in di.EnumerateDirectories())
-                            {
-                                currentFilesList.Add(new VideoItem { FileName = sdi.Name, FolderName = sdi.Parent.FullName, FullName = sdi.FullName });
-                            }
-                        } 
-                        catch (Exception ex)
-                        {
-                            Logger.Error(ex, $"Directory enumeration failed for {dir}");
-                        }
-                    }
-                }
+                var (currentFilesList, scannedRoots) = _fileScanService.ScanDirectories(dirsSnapshot, recursive);
                 try
                 {
                     _dbManager.SyncDiskItems(currentFilesList, scannedRoots);
@@ -366,32 +597,97 @@ namespace LibVideo.ViewModels
                     Logger.Error(ex, "Failed to sync disk items to DB");
                 }
             });
-            
+
             await LoadFromDatabaseAsync();
         }
 
         private void FilterItems()
         {
-            var filter = SearchKeyword?.ToLower() ?? "";
-            var filtered = string.IsNullOrEmpty(filter) ? 
-                _allDatabaseItems : 
-                _allDatabaseItems.Where(i => 
-                    i.FileName.ToLower().Contains(filter) || 
-                    PinyinHelper.GetInitials(i.FileName).ToLower().Contains(filter)
-                ).ToList();
+            var rawFilter = SearchKeyword?.Trim().ToLowerInvariant() ?? "";
+            List<VideoItem> filtered;
+
+            if (string.IsNullOrEmpty(rawFilter))
+            {
+                filtered = _allDatabaseItems;
+            }
+            else
+            {
+                var tokens = rawFilter.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                filtered = _allDatabaseItems
+                    .Where(i => tokens.All(t => i.SearchIndexText.Contains(t)))
+                    .ToList();
+            }
 
             Application.Current.Dispatcher.Invoke(() =>
             {
+                string previousSelectionPath = SelectedVideo?.FullName;
+
                 VideoItems.Clear();
-                int id = 1;
+                int displayIdx = 1;
+                VideoItem restoredSelection = null;
+
                 foreach (var item in filtered)
                 {
-                    item.Id = id++;
+                    item.DisplayIndex = displayIdx++;
+                    item.IsSelected = false;
                     VideoItems.Add(item);
+
+                    if (previousSelectionPath != null &&
+                        string.Equals(item.FullName, previousSelectionPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        restoredSelection = item;
+                    }
+                }
+
+                if (IsPosterView)
+                {
+                    RebuildPosterRows();
+                }
+
+                if (restoredSelection != null)
+                {
+                    SelectedVideo = restoredSelection;
                 }
             });
         }
-        
+
+        public void UpdatePosterColumns(double availableWidth)
+        {
+            int cols = Math.Max(3, (int)((availableWidth - 44) / 164));
+            if (cols != _posterColumns)
+            {
+                _posterColumns = cols;
+                if (IsPosterView)
+                {
+                    RebuildPosterRows();
+                }
+            }
+        }
+
+        private void RebuildPosterRows()
+        {
+            PosterRows.Clear();
+            if (VideoItems.Count == 0) return;
+
+            int cols = Math.Max(1, _posterColumns);
+            var currentRow = new List<VideoItem>(cols);
+
+            foreach (var item in VideoItems)
+            {
+                currentRow.Add(item);
+                if (currentRow.Count == cols)
+                {
+                    PosterRows.Add(currentRow);
+                    currentRow = new List<VideoItem>(cols);
+                }
+            }
+
+            if (currentRow.Count > 0)
+            {
+                PosterRows.Add(currentRow);
+            }
+        }
+
         private void CommitSearchText(string text)
         {
             _searchHistoryService.CommitSearchText(text);
@@ -424,8 +720,25 @@ namespace LibVideo.ViewModels
 
         private void UpdateStatusBar()
         {
-            string fmt = Application.Current.TryFindResource("StatusTotalItems") as string ?? "Total items: {0}";
-            TotalItemsText = string.Format(fmt, _allDatabaseItems.Count);
+            string fmtTotal = Application.Current.TryFindResource("StatusTotalItems") as string ?? "Total items: {0}";
+            TotalItemsText = string.Format(fmtTotal, _allDatabaseItems.Count);
+
+            DateTime now = DateTime.Now;
+            int added24h = _allDatabaseItems.Count(x =>
+            {
+                double hours = (now - x.CreationTime).TotalHours;
+                return hours >= -1 && hours <= 24;
+            });
+
+            if (added24h > 0)
+            {
+                string fmt24h = Application.Current.TryFindResource("StatusAddedLast24h") as string ?? "Added in last 24h: {0}";
+                ItemsAddedLast24HoursText = "   |   " + string.Format(fmt24h, added24h);
+            }
+            else
+            {
+                ItemsAddedLast24HoursText = "";
+            }
         }
 
         private void SelectPlayer()
@@ -478,43 +791,52 @@ namespace LibVideo.ViewModels
                 return;
 
             string posterPath = CurrentMetadata.PosterPath;
+            string dlgTitle = Application.Current.TryFindResource("SavePosterDialogTitle") as string ?? "Save Cover Image";
 
             var dlg = new Microsoft.Win32.SaveFileDialog
             {
                 FileName = Path.GetFileName(posterPath) ?? "poster.jpg",
                 Filter = "Image Files|*.jpg;*.jpeg;*.png;*.bmp",
-                Title = "保存封面图片"
+                Title = dlgTitle
             };
 
             if (dlg.ShowDialog() == true)
             {
                 try
                 {
-                    if (posterPath.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || 
+                    if (posterPath.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
                         posterPath.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                     {
-                        using (var httpClient = new System.Net.Http.HttpClient())
-                        {
-                            var imageBytes = await httpClient.GetByteArrayAsync(posterPath);
-                            File.WriteAllBytes(dlg.FileName, imageBytes);
-                        }
+                        var imageBytes = await MetadataService.DownloadBytesAsync(posterPath);
+                        File.WriteAllBytes(dlg.FileName, imageBytes);
                     }
                     else if (File.Exists(posterPath))
                     {
                         File.Copy(posterPath, dlg.FileName, true);
                     }
-                    MessageBox.Show("图片已成功保存！", "成功", MessageBoxButton.OK, MessageBoxImage.Information);
+
+                    string okMsg = Application.Current.TryFindResource("SavePosterSuccessMsg") as string ?? "Image saved successfully!";
+                    string okTitle = Application.Current.TryFindResource("SavePosterSuccessTitle") as string ?? "Success";
+                    MessageBox.Show(okMsg, okTitle, MessageBoxButton.OK, MessageBoxImage.Information);
                 }
                 catch (Exception ex)
                 {
                     Logger.Error(ex, "Failed to save cover image");
-                    MessageBox.Show("图片保存失败: " + ex.Message, "错误", MessageBoxButton.OK, MessageBoxImage.Error);
+                    string errFmt = Application.Current.TryFindResource("SavePosterFailedMsg") as string ?? "Failed to save image: {0}";
+                    string errTitle = Application.Current.TryFindResource("DialogErrorTitle") as string ?? "Error";
+                    MessageBox.Show(string.Format(errFmt, ex.Message), errTitle, MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
         }
 
         public void Dispose()
         {
+            App.LanguageChanged -= OnLanguageChanged;
+            _metadataCts?.Cancel();
+            _metadataCts?.Dispose();
+            _lazyScrapeCts?.Cancel();
+            _lazyScrapeCts?.Dispose();
+            _lazyScrapeSemaphore?.Dispose();
             _searchDebouncer?.Cancel();
             _fileChangeDebouncer?.Cancel();
             _fileScanService?.Dispose();

@@ -6,8 +6,11 @@
     <system:String x:Key="ScanDirectoryLabel">Configure your video scan directories:</system:String>
     <system:String x:Key="AddVideoDirectory">Add Directory</system:String>
     <system:String x:Key="DeleteSelected">Delete Selected</system:String>
+    <system:String x:Key="RecursiveScanCheckBox">Scan subdirectories recursively (auto-group Blu-ray/ISO folders)</system:String>
     <system:String x:Key="CustomPlayerLabel">Custom Player:</system:String>
     <system:String x:Key="CustomPlayerHint">Enter or browse player path (PotPlayer auto-detected if empty)</system:String>
+    <system:String x:Key="TmdbApiKeyLabel">TMDB API Key (Optional):</system:String>
+    <system:String x:Key="TmdbApiKeyHint">Leave empty for built-in key, or enter your own API key</system:String>
     <system:String x:Key="BrowseButton">Browse</system:String>
     <system:String x:Key="UILanguageLabel">UI Language:</system:String>
     <system:String x:Key="OKButton">OK</system:String>
@@ -17,19 +20,38 @@
 
     <!-- MainWindow Strings -->
     <system:String x:Key="MainWindowTitle">My Videos</system:String>
-    <system:String x:Key="SearchHint">Search video files...</system:String>
+    <system:String x:Key="SearchHint">Search filename, title, initials or genre... (Ctrl+F)</system:String>
     <system:String x:Key="PrevSearchToolTip">Previous search</system:String>
     <system:String x:Key="NextSearchToolTip">Next search</system:String>
+    <system:String x:Key="ToggleViewToolTip">Toggle List / Poster Wall View</system:String>
+    <system:String x:Key="ToggleLangToolTip">Toggle Language / 切换语言</system:String>
     <system:String x:Key="RefreshCacheToolTip">Clear metadata cache (refresh scan)</system:String>
     <system:String x:Key="SettingsToolTip">Settings &amp; Directories</system:String>
-    <system:String x:Key="PlayVideoToolTip">Play video</system:String>
+    <system:String x:Key="PlayVideoToolTip">Play video (Enter)</system:String>
     <system:String x:Key="OpenFolderToolTip">Open containing folder</system:String>
+    <system:String x:Key="RematchToolTip">Manually rematch metadata</system:String>
+    <system:String x:Key="DownloadPosterToolTip">Download &amp; save poster image</system:String>
     <system:String x:Key="HeaderId">ID</system:String>
     <system:String x:Key="HeaderPath">Path</system:String>
     <system:String x:Key="HeaderFileName">Filename</system:String>
+    <system:String x:Key="HeaderTitle">Title</system:String>
+    <system:String x:Key="HeaderGenre">Genre</system:String>
+    <system:String x:Key="HeaderRating">Rating</system:String>
+    <system:String x:Key="HeaderDate">Date</system:String>
     <system:String x:Key="MenuPlay">Play</system:String>
     <system:String x:Key="MenuOpenFolder">Open Folder</system:String>
+    <system:String x:Key="MenuRematch">Rematch Metadata...</system:String>
     <system:String x:Key="LoadingText">Loading files, please wait...</system:String>
+
+    <!-- Rematch Dialog Strings -->
+    <system:String x:Key="RematchWindowTitle">Manual Metadata Match</system:String>
+    <system:String x:Key="RematchKeywordHint">Enter movie or TV show title</system:String>
+    <system:String x:Key="RematchYearHint">Year (optional)</system:String>
+    <system:String x:Key="RematchSearchButton">Search TMDB</system:String>
+    <system:String x:Key="RematchApplyButton">Apply Selected</system:String>
+    <system:String x:Key="RematchCancelButton">Cancel</system:String>
+    <system:String x:Key="RematchNoResults">No matches found. Try simplifying keywords or clearing year.</system:String>
+    <system:String x:Key="RematchSearching">Searching TMDB for candidates...</system:String>
 
     <!-- Dialog Strings -->
     <system:String x:Key="DialogRefreshCacheMsg">This operation will clear all cached metadata (posters, plots, etc.) and rescan the directories in the background (which may take a while to query the TMDB API). Are you sure you want to clear and refresh the cache?</system:String>
@@ -40,7 +62,12 @@
     <system:String x:Key="DialogSelectPlayerTitle">Select Custom Player</system:String>
     <system:String x:Key="DialogErrorTitle">Error</system:String>
     <system:String x:Key="DialogPathInvalid">Path is invalid or not ready.</system:String>
+    <system:String x:Key="SavePosterDialogTitle">Save Cover Image</system:String>
+    <system:String x:Key="SavePosterSuccessMsg">Image saved successfully!</system:String>
+    <system:String x:Key="SavePosterSuccessTitle">Success</system:String>
+    <system:String x:Key="SavePosterFailedMsg">Failed to save image: {0}</system:String>
 
     <!-- StatusBar Strings -->
     <system:String x:Key="StatusTotalItems">Total media items/folders: {0}</system:String>
+    <system:String x:Key="StatusAddedLast24h">Added in last 24h: {0}</system:String>
 </ResourceDictionary>
